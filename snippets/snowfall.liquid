@@ -1,0 +1,280 @@
+{%- comment -%}
+  Schneefall-Effekt. Einbinden in layout/theme.liquid direkt vor </body>:
+  {%- render 'snowfall' -%}
+
+  Einstellungen: Theme-Einstellungen > Schneefall (config/settings_schema.json).
+
+  Die Seitenauswahl läuft in Liquid. Das Datum wird bewusst erst im Browser geprüft,
+  weil Shopify fertige Seiten zwischenspeichert und der Schnee sonst zu spät
+  starten oder enden könnte.
+{%- endcomment -%}
+
+{%- if settings.snow_enabled -%}
+  {%- liquid
+    assign show_snow = settings.snow_on_all
+
+    case request.page_type
+      when 'index'
+        if settings.snow_on_home
+          assign show_snow = true
+        endif
+      when 'product'
+        if settings.snow_on_product
+          assign show_snow = true
+        endif
+      when 'collection', 'list-collections'
+        if settings.snow_on_collection
+          assign show_snow = true
+        endif
+      when 'page'
+        if settings.snow_on_page
+          assign show_snow = true
+        endif
+      when 'blog', 'article'
+        if settings.snow_on_blog
+          assign show_snow = true
+        endif
+    endcase
+
+    unless show_snow
+      comment
+        Sprachpräfix wie /en entfernen, damit ein Pfad für alle Sprachen gilt
+      endcomment
+      assign current_path = request.path
+      if routes.root_url != '/'
+        assign current_path = current_path | remove_first: routes.root_url
+      endif
+
+      assign snow_paths = settings.snow_paths | newline_to_br | split: '<br />'
+      for snow_path in snow_paths
+        assign wanted_path = snow_path | strip | remove_first: request.origin
+        if wanted_path == blank
+          continue
+        endif
+
+        assign last_char = wanted_path | slice: -1
+        if last_char == '*'
+          assign wanted_start = wanted_path | remove: '*'
+          assign current_start = current_path | slice: 0, wanted_start.size
+          if current_start == wanted_start
+            assign show_snow = true
+          endif
+        elsif current_path == wanted_path
+          assign show_snow = true
+        endif
+      endfor
+    endunless
+  -%}
+
+  {%- if show_snow -%}
+    <style>
+      .snowfall {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 99;
+      }
+
+      /* Bei offenem Menü, Warenkorb oder Modal ausblenden */
+      body[class*='overflow-hidden'] .snowfall,
+      body.modal-open .snowfall {
+        display: none;
+      }
+
+      @media print {
+        .snowfall {
+          display: none;
+        }
+      }
+    </style>
+
+    <canvas
+      class="snowfall"
+      aria-hidden="true"
+      hidden
+      data-from="{{ settings.snow_from | escape }}"
+      data-to="{{ settings.snow_to | escape }}"
+      data-amount="{{ settings.snow_amount }}"
+      data-size="{{ settings.snow_size }}"
+      data-size-mobile="{{ settings.snow_size_mobile }}"
+      data-opacity="{{ settings.snow_opacity }}"
+      data-raggedness="{{ settings.snow_raggedness }}"
+      data-blur="{{ settings.snow_blur }}"
+      data-speed="{{ settings.snow_speed }}"
+      data-color="{{ settings.snow_color }}"
+      data-shade="{{ settings.snow_shade }}"
+    ></canvas>
+
+    <script>
+      (() => {
+        const canvas = document.querySelector('canvas.snowfall');
+        if (!canvas) return;
+
+        const { from, to, color } = canvas.dataset;
+        const amount = Number(canvas.dataset.amount);
+        const sizeDesktop = Number(canvas.dataset.size);
+        const sizeMobile = Number(canvas.dataset.sizeMobile);
+        const opacity = Number(canvas.dataset.opacity) / 100;
+        const raggedness = Number(canvas.dataset.raggedness) / 100;
+        const shadeStrength = Number(canvas.dataset.shade) / 100;
+        // Mehr als 60 % der möglichen Unschärfe sieht nur noch matschig aus
+        const blur = (Number(canvas.dataset.blur) / 100) * 0.6;
+        const speed = Number(canvas.dataset.speed) / 100;
+
+        // "20.11." wird zu 1120, damit sich Tage einfach vergleichen lassen
+        const toDayKey = (text) => {
+          const match = /^\s*(\d{1,2})\.\s*(\d{1,2})\.?\s*$/.exec(text);
+          if (!match) return null;
+          const day = Number(match[1]);
+          const month = Number(match[2]);
+          return day >= 1 && day <= 31 && month >= 1 && month <= 12 ? month * 100 + day : null;
+        };
+
+        const isSnowSeason = (now) => {
+          const start = toDayKey(from);
+          const end = toDayKey(to);
+          if (start === null || end === null) {
+            console.warn('Schneefall: Datum bitte als TT.MM. angeben, z. B. 20.11.');
+            return false;
+          }
+          const today = (now.getMonth() + 1) * 100 + now.getDate();
+          // Liegt der Start nach dem Ende, geht der Zeitraum über den Jahreswechsel
+          return start <= end ? today >= start && today <= end : today >= start || today <= end;
+        };
+
+        if (!isSnowSeason(new Date())) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+        const context = canvas.getContext('2d');
+        const random = (min, max) => min + Math.random() * (max - min);
+        let width = 0;
+        let height = 0;
+        let flakes = [];
+
+        // Flocken einmal vorzeichnen, danach nur noch kopieren (spart Rechenzeit)
+        const SPRITE_SIZE = 64;
+
+        // Zufällige Zacken rund um die Flocke: liefert für eine Drehung von 0 bis 1 einen Wert von 0 bis 1
+        const createEdgeNoise = (count) => {
+          const points = Array.from({ length: count }, Math.random);
+          return (turn) => {
+            const position = turn * count;
+            const index = Math.floor(position);
+            const start = points[index % count];
+            const end = points[(index + 1) % count];
+            return start + (end - start) * (position - index);
+          };
+        };
+
+        const createSprite = (sharpness) => {
+          const sprite = document.createElement('canvas');
+          sprite.width = sprite.height = SPRITE_SIZE;
+          const spriteContext = sprite.getContext('2d');
+          const center = SPRITE_SIZE / 2;
+
+          // Form Pixel für Pixel: innen deckend, nach außen auslaufend, Rand je Winkel verschieden weit
+          const coarse = createEdgeNoise(11);
+          const fine = createEdgeNoise(29);
+          const image = spriteContext.createImageData(SPRITE_SIZE, SPRITE_SIZE);
+          for (let y = 0; y < SPRITE_SIZE; y++) {
+            for (let x = 0; x < SPRITE_SIZE; x++) {
+              const dx = x + 0.5 - center;
+              const dy = y + 0.5 - center;
+              const turn = Math.atan2(dy, dx) / (Math.PI * 2) + 0.5;
+              const dent = (coarse(turn) * 0.55 + fine(turn) * 0.45) * raggedness * 0.7;
+              const distance = Math.hypot(dx, dy) / (center * 0.9 * (1 - dent));
+              const fade = Math.min(Math.max((1 - distance) / (1 - sharpness), 0), 1);
+              image.data[(y * SPRITE_SIZE + x) * 4 + 3] = 255 * fade * fade * (3 - 2 * fade);
+            }
+          }
+          spriteContext.putImageData(image, 0, 0);
+
+          // Form in der gewählten Farbe einfärben
+          spriteContext.globalCompositeOperation = 'source-in';
+          spriteContext.fillStyle = color || '#ffffff';
+          spriteContext.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+
+          // Weiße Flocke mit kühlem Schatten unten rechts, wie bei einem Schneeball.
+          // So bleibt sie weiß und ist trotzdem auf weißem Hintergrund zu erkennen.
+          if (shadeStrength > 0) {
+            spriteContext.globalCompositeOperation = 'source-atop';
+            const shade = spriteContext.createRadialGradient(
+              center * 0.8, center * 0.75, 0,
+              center * 0.8, center * 0.75, center * 1.1
+            );
+            shade.addColorStop(0, 'rgba(140, 170, 205, 0)');
+            shade.addColorStop(0.35, `rgba(140, 170, 205, ${0.16 * shadeStrength})`);
+            shade.addColorStop(1, `rgba(140, 170, 205, ${shadeStrength})`);
+            spriteContext.fillStyle = shade;
+            spriteContext.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+          }
+          return sprite;
+        };
+        // Mehrere Formen mit leicht unterschiedlicher Schärfe rund um den eingestellten Wert
+        const sprites = Array.from({ length: 8 }, () =>
+          createSprite(Math.min(Math.max(1 - blur + random(-0.1, 0.1), 0.05), 0.9))
+        );
+
+        const isMobile = () => width < 750;
+
+        const createFlake = () => {
+          const depth = random(0.25, 1);
+          return {
+            sprite: sprites[Math.floor(random(0, sprites.length))],
+            x: random(0, width),
+            y: random(-height, height),
+            size: (isMobile() ? sizeMobile : sizeDesktop) * depth,
+            fall: random(40, 70) * depth * speed,
+            sway: random(8, 30),
+            swaySpeed: random(0.3, 0.9),
+            phase: random(0, Math.PI * 2),
+            opacity: random(0.9, 1) * opacity,
+          };
+        };
+
+        const resize = () => {
+          const oldWidth = width;
+          const ratio = Math.min(window.devicePixelRatio || 1, 2);
+          width = window.innerWidth;
+          height = window.innerHeight;
+          canvas.width = width * ratio;
+          canvas.height = height * ratio;
+          context.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+          // Nur bei neuer Breite neu verteilen: Am Handy ändert sich die Höhe ständig beim Scrollen
+          if (width !== oldWidth) {
+            const count = isMobile() ? Math.round(amount / 2) : amount;
+            flakes = Array.from({ length: count }, createFlake);
+          }
+        };
+
+        let lastTime = null;
+        const draw = (time) => {
+          // Begrenzen, damit die Flocken nach einem Tab-Wechsel nicht springen
+          const seconds = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, 0.05);
+          lastTime = time;
+
+          context.clearRect(0, 0, width, height);
+          for (const flake of flakes) {
+            flake.y += flake.fall * seconds;
+            flake.phase += flake.swaySpeed * seconds;
+            if (flake.y > height + flake.size) {
+              flake.y = -flake.size * 2;
+              flake.x = random(0, width);
+            }
+            context.globalAlpha = flake.opacity;
+            context.drawImage(flake.sprite, flake.x + Math.sin(flake.phase) * flake.sway, flake.y, flake.size, flake.size);
+          }
+          requestAnimationFrame(draw);
+        };
+
+        canvas.hidden = false;
+        resize();
+        window.addEventListener('resize', resize);
+        requestAnimationFrame(draw);
+      })();
+    </script>
+  {%- endif -%}
+{%- endif -%}
