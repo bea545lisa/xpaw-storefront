@@ -158,6 +158,39 @@
         "default": 100
       },
       {
+        "type": "range",
+        "id": "snow_rest",
+        "label": "Liegen bleiben",
+        "min": 0,
+        "max": 60,
+        "step": 2,
+        "unit": "s",
+        "default": 10,
+        "info": "So lange bleiben Flocken unten am Bildschirmrand liegen, bevor sie wegtauen. 0 = gar nicht"
+      },
+      {
+        "type": "range",
+        "id": "snow_cover",
+        "label": "Schneedecke unten",
+        "min": 0,
+        "max": 40,
+        "step": 1,
+        "unit": "px",
+        "default": 20,
+        "info": "Höhe des liegenden Schnees am unteren Bildschirmrand, auf dem Handy etwas flacher. 0 = keine"
+      },
+      {
+        "type": "range",
+        "id": "snow_sink",
+        "label": "Flocken einsinken",
+        "min": 0,
+        "max": 90,
+        "step": 5,
+        "unit": "%",
+        "default": 65,
+        "info": "Wie tief gelandete Flocken einsinken. 50 % = halb, 65 % = etwa zwei Drittel"
+      },
+      {
         "type": "color",
         "id": "snow_color",
         "label": "Farbe",

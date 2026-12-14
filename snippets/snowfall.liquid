@@ -103,6 +103,9 @@
       data-raggedness="{{ settings.snow_raggedness }}"
       data-blur="{{ settings.snow_blur }}"
       data-speed="{{ settings.snow_speed }}"
+      data-rest="{{ settings.snow_rest }}"
+      data-sink="{{ settings.snow_sink }}"
+      data-cover="{{ settings.snow_cover }}"
       data-color="{{ settings.snow_color }}"
       data-shade="{{ settings.snow_shade }}"
     ></canvas>
@@ -122,6 +125,10 @@
         // Mehr als 60 % der möglichen Unschärfe sieht nur noch matschig aus
         const blur = (Number(canvas.dataset.blur) / 100) * 0.6;
         const speed = Number(canvas.dataset.speed) / 100;
+        const restTime = Number(canvas.dataset.rest);
+        const MELT_TIME = 3;
+        const sinkDepth = Number(canvas.dataset.sink) / 100;
+        const coverHeight = Number(canvas.dataset.cover);
 
         // "20.11." wird zu 1120, damit sich Tage einfach vergleichen lassen
         const toDayKey = (text) => {
@@ -152,6 +159,8 @@
         let width = 0;
         let height = 0;
         let flakes = [];
+        // Gelandete Flocken extra führen, damit es oben gleich stark weiterschneit
+        let groundFlakes = [];
 
         // Flocken einmal vorzeichnen, danach nur noch kopieren (spart Rechenzeit)
         const SPRITE_SIZE = 64;
@@ -219,6 +228,47 @@
 
         const isMobile = () => width < 750;
 
+        // Schneedecke: sanfte Hügel, bei jedem Laden etwas anders
+        const hillOffset = random(0, 1000);
+        const getCoverHeight = (x) => {
+          const hills = 0.6 + 0.25 * Math.sin((x + hillOffset) / 170) + 0.15 * Math.sin((x + hillOffset) / 61);
+          return coverHeight * hills * (isMobile() ? 0.6 : 1);
+        };
+
+        const COVER_PADDING = 12;
+        let cover = null;
+        const createCover = (ratio) => {
+          if (coverHeight === 0) return null;
+          const coverCanvas = document.createElement('canvas');
+          const boxHeight = coverHeight + COVER_PADDING;
+          coverCanvas.width = width * ratio;
+          coverCanvas.height = boxHeight * ratio;
+          const coverContext = coverCanvas.getContext('2d');
+          coverContext.scale(ratio, ratio);
+
+          // Flocken entlang der Kante, damit sie locker statt wie abgeschnitten aussieht
+          for (let x = -8; x < width + 8; x += 5) {
+            const size = random(8, 18);
+            const top = boxHeight - getCoverHeight(x) - size * 0.35;
+            coverContext.drawImage(sprites[Math.floor(random(0, sprites.length))], x - size / 2, top, size, size);
+          }
+
+          const fillCover = (fill) => {
+            coverContext.fillStyle = fill;
+            coverContext.beginPath();
+            coverContext.moveTo(0, boxHeight);
+            for (let x = 0; x <= width + 4; x += 4) coverContext.lineTo(x, boxHeight - getCoverHeight(x) + 3);
+            coverContext.lineTo(width + 4, boxHeight);
+            coverContext.fill();
+          };
+          fillCover(color || '#ffffff');
+          const shade = coverContext.createLinearGradient(0, COVER_PADDING, 0, boxHeight);
+          shade.addColorStop(0, `rgba(140, 170, 205, ${0.15 * shadeStrength})`);
+          shade.addColorStop(1, `rgba(140, 170, 205, ${0.6 * shadeStrength})`);
+          fillCover(shade);
+          return coverCanvas;
+        };
+
         const createFlake = () => {
           const depth = random(0.25, 1);
           return {
@@ -247,7 +297,28 @@
           if (width !== oldWidth) {
             const count = isMobile() ? Math.round(amount / 2) : amount;
             flakes = Array.from({ length: count }, createFlake);
+            groundFlakes = [];
+            cover = createCover(ratio);
           }
+        };
+
+        const getFlakeX = (flake) => flake.x + Math.sin(flake.phase) * flake.sway;
+        // Oberkante der liegenden Flocke: Der eingesunkene Teil liegt unter der Schneedecke bzw. dem Bildschirmrand
+        const getLandingY = (flake) =>
+          height - getCoverHeight(getFlakeX(flake) + flake.size / 2) - flake.size * (1 - sinkDepth);
+
+        // melted: 0 = ganze Flocke, 1 = weggetaut. Beim Tauen wird sie flacher, schmaler und durchsichtiger
+        const drawFlake = (flake, melted = 0) => {
+          const drawWidth = flake.size * (1 - melted * 0.3);
+          const drawHeight = flake.size * (1 - melted * 0.8);
+          context.globalAlpha = flake.opacity * (1 - melted);
+          context.drawImage(
+            flake.sprite,
+            getFlakeX(flake) + (flake.size - drawWidth) / 2,
+            flake.y + (flake.size - drawHeight) / 2,
+            drawWidth,
+            drawHeight
+          );
         };
 
         let lastTime = null;
@@ -260,12 +331,33 @@
           for (const flake of flakes) {
             flake.y += flake.fall * seconds;
             flake.phase += flake.swaySpeed * seconds;
-            if (flake.y > height + flake.size) {
+
+            // Gelandet, sobald die Flocke weit genug eingesunken ist
+            const hasLanded = restTime > 0 && flake.y >= getLandingY(flake);
+            if (hasLanded) {
+              groundFlakes.push({ ...flake, restTime: restTime * random(0.6, 1.4), restedFor: 0 });
+            }
+            if (hasLanded || flake.y > height + flake.size) {
               flake.y = -flake.size * 2;
               flake.x = random(0, width);
             }
-            context.globalAlpha = flake.opacity;
-            context.drawImage(flake.sprite, flake.x + Math.sin(flake.phase) * flake.sway, flake.y, flake.size, flake.size);
+            drawFlake(flake);
+          }
+
+          groundFlakes = groundFlakes.filter((flake) => {
+            flake.restedFor += seconds;
+            flake.y = getLandingY(flake);
+            const melted = Math.max((flake.restedFor - flake.restTime) / MELT_TIME, 0);
+            if (melted >= 1) return false;
+            drawFlake(flake, melted);
+            return true;
+          });
+
+          // Zuletzt zeichnen, damit die Flocken in der Schneedecke einsinken
+          if (cover) {
+            const boxHeight = coverHeight + COVER_PADDING;
+            context.globalAlpha = opacity;
+            context.drawImage(cover, 0, height - boxHeight, width, boxHeight);
           }
           requestAnimationFrame(draw);
         };
