@@ -8,6 +8,175 @@
     "theme_support_url": "https://support.shopify.com/"
   },
   {
+    "name": "Schneefall",
+    "settings": [
+      {
+        "type": "checkbox",
+        "id": "snow_enabled",
+        "label": "Schneefall aktivieren",
+        "default": false
+      },
+      {
+        "type": "header",
+        "content": "Zeitraum"
+      },
+      {
+        "type": "text",
+        "id": "snow_from",
+        "label": "Von (TT.MM.)",
+        "default": "20.11."
+      },
+      {
+        "type": "text",
+        "id": "snow_to",
+        "label": "Bis (TT.MM.)",
+        "default": "06.01.",
+        "info": "Beide Tage zählen mit. Wiederholt sich jedes Jahr, auch über den Jahreswechsel."
+      },
+      {
+        "type": "header",
+        "content": "Wo schneit es?"
+      },
+      {
+        "type": "checkbox",
+        "id": "snow_on_all",
+        "label": "Auf allen Seiten",
+        "default": false
+      },
+      {
+        "type": "checkbox",
+        "id": "snow_on_home",
+        "label": "Startseite",
+        "default": true
+      },
+      {
+        "type": "checkbox",
+        "id": "snow_on_product",
+        "label": "Produktseiten",
+        "default": false
+      },
+      {
+        "type": "checkbox",
+        "id": "snow_on_collection",
+        "label": "Kategorieseiten",
+        "default": false
+      },
+      {
+        "type": "checkbox",
+        "id": "snow_on_page",
+        "label": "Inhaltsseiten",
+        "default": false
+      },
+      {
+        "type": "checkbox",
+        "id": "snow_on_blog",
+        "label": "Blog",
+        "default": false
+      },
+      {
+        "type": "textarea",
+        "id": "snow_paths",
+        "label": "Bestimmte Seiten",
+        "placeholder": "/pages/weihnachten",
+        "info": "Ein Pfad pro Zeile, ohne Sprachkürzel. Mit * am Ende gilt er für alles, was so anfängt, z. B. /collections/weihnachten*"
+      },
+      {
+        "type": "header",
+        "content": "Aussehen"
+      },
+      {
+        "type": "range",
+        "id": "snow_amount",
+        "label": "Anzahl Flocken",
+        "min": 20,
+        "max": 300,
+        "step": 10,
+        "default": 120,
+        "info": "Auf dem Handy wird die Hälfte angezeigt."
+      },
+      {
+        "type": "range",
+        "id": "snow_size",
+        "label": "Maximale Größe (Desktop)",
+        "min": 6,
+        "max": 40,
+        "step": 2,
+        "unit": "px",
+        "default": 18
+      },
+      {
+        "type": "range",
+        "id": "snow_size_mobile",
+        "label": "Maximale Größe (Handy)",
+        "min": 6,
+        "max": 40,
+        "step": 2,
+        "unit": "px",
+        "default": 12
+      },
+      {
+        "type": "range",
+        "id": "snow_raggedness",
+        "label": "Ausgefranster Rand",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "unit": "%",
+        "default": 50,
+        "info": "0 % = rund. Fällt vor allem bei größeren Flocken auf."
+      },
+      {
+        "type": "range",
+        "id": "snow_blur",
+        "label": "Weichzeichnung",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "unit": "%",
+        "default": 25,
+        "info": "0 % = scharfe Kanten, 100 % = stark verschwommen"
+      },
+      {
+        "type": "range",
+        "id": "snow_opacity",
+        "label": "Deckkraft",
+        "min": 20,
+        "max": 100,
+        "step": 5,
+        "unit": "%",
+        "default": 100,
+        "info": "Je niedriger, desto durchsichtiger"
+      },
+      {
+        "type": "range",
+        "id": "snow_speed",
+        "label": "Geschwindigkeit",
+        "min": 50,
+        "max": 200,
+        "step": 10,
+        "unit": "%",
+        "default": 100
+      },
+      {
+        "type": "color",
+        "id": "snow_color",
+        "label": "Farbe",
+        "default": "#ffffff"
+      },
+      {
+        "type": "range",
+        "id": "snow_shade",
+        "label": "Schattierung",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "unit": "%",
+        "default": 50,
+        "info": "Macht weiße Flocken auf hellem Hintergrund sichtbar. 0 % = reinweiß ohne Schatten"
+      }
+    ]
+  },
+  {
     "name": "t:settings_schema.logo.name",
     "settings": [
       {
